@@ -3,6 +3,35 @@ document.addEventListener("DOMContentLoaded", () => {
   const activitySelect = document.getElementById("activity");
   const signupForm = document.getElementById("signup-form");
   const messageDiv = document.getElementById("message");
+  const signupContainer = document.getElementById("signup-container");
+  const adminToggle = document.getElementById("admin-toggle");
+  const loginDialog = document.getElementById("login-dialog");
+  const loginForm = document.getElementById("login-form");
+  const loginMessage = document.getElementById("login-message");
+  const closeLogin = document.getElementById("close-login");
+
+  let isAdmin = false;
+
+  async function refreshAuthStatus() {
+    try {
+      const response = await fetch("/auth/status");
+      const status = await response.json();
+      setAdminState(status.admin);
+    } catch (error) {
+      console.error("Failed to check login status:", error);
+    }
+  }
+
+  function setAdminState(admin) {
+    isAdmin = admin;
+    signupContainer.classList.toggle("hidden", !admin);
+    adminToggle.classList.toggle("logged-in", admin);
+    adminToggle.setAttribute(
+      "aria-label",
+      admin ? "Teacher logged in. Click to log out" : "Teacher login"
+    );
+    fetchActivities();
+  }
 
   // Function to fetch activities from API
   async function fetchActivities() {
@@ -12,6 +41,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
       // Clear loading message
       activitiesList.innerHTML = "";
+      activitySelect.innerHTML =
+        '<option value="">-- Select an activity --</option>';
 
       // Populate activities list
       Object.entries(activities).forEach(([name, details]) => {
@@ -30,7 +61,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 ${details.participants
                   .map(
                     (email) =>
-                      `<li><span class="participant-email">${email}</span><button class="delete-btn" data-activity="${name}" data-email="${email}">❌</button></li>`
+                      `<li><span class="participant-email">${email}</span>${isAdmin ? `<button class="delete-btn" data-activity="${name}" data-email="${email}" aria-label="Remove ${email}">❌</button>` : ""}</li>`
                   )
                   .join("")}
               </ul>
@@ -155,6 +186,61 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  adminToggle.addEventListener("click", async () => {
+    if (isAdmin) {
+      try {
+        await fetch("/logout", { method: "POST" });
+        setAdminState(false);
+        showMessage("Logged out successfully", "success");
+      } catch (error) {
+        console.error("Failed to log out:", error);
+      }
+      return;
+    }
+
+    loginMessage.className = "hidden";
+    loginForm.reset();
+    loginDialog.showModal();
+  });
+
+  closeLogin.addEventListener("click", () => {
+    loginDialog.close();
+  });
+
+  loginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const username = document.getElementById("username").value.trim();
+    const password = document.getElementById("password").value;
+
+    try {
+      const response = await fetch("/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      const result = await response.json();
+
+      if (response.ok) {
+        loginDialog.close();
+        setAdminState(true);
+        showMessage("Logged in successfully", "success");
+      } else {
+        loginMessage.textContent = result.detail || "Login failed";
+        loginMessage.className = "error";
+      }
+    } catch (error) {
+      loginMessage.textContent = "Unable to log in. Please try again.";
+      loginMessage.className = "error";
+    }
+  });
+
+  function showMessage(text, type) {
+    messageDiv.textContent = text;
+    messageDiv.className = type;
+    messageDiv.classList.remove("hidden");
+    setTimeout(() => messageDiv.classList.add("hidden"), 5000);
+  }
+
   // Initialize app
-  fetchActivities();
+  refreshAuthStatus();
 });
